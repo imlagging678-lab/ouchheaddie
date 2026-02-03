@@ -1,0 +1,139 @@
+local ContentProvider = game:GetService("ContentProvider")
+local RunService = game:GetService("RunService")
+local Players = game.Players
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+-- Karakterin yüklenmesini bekle ama scriptin donmasını engelle
+local char = player.Character or player.CharacterAdded:Wait()
+local hum = char:WaitForChild("Humanoid")
+local hrp = char:WaitForChild("HumanoidRootPart")
+
+-- COOLDOWN AYARLARI
+local COOLDOWN_TIME = 20
+local isOnCooldown = false
+
+-- TOOL OLUŞTURMA (Önce varsa siler, temiz kurulum yapar)
+local oldTool = player.Backpack:FindFirstChild("head crusher") or char:FindFirstChild("head crusher")
+if oldTool then oldTool:Destroy() end
+
+local tool = Instance.new("Tool")
+tool.Name = "head crusher"
+tool.RequiresHandle = false
+tool.Parent = player.Backpack
+
+-- UI OLUŞTURMA
+local screenGui = player:WaitForChild("PlayerGui"):FindFirstChild("CrusherCD") or Instance.new("ScreenGui")
+screenGui.Name = "CrusherCD"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = player.PlayerGui
+
+local mainFrame = screenGui:FindFirstChild("Main") or Instance.new("Frame")
+mainFrame.Name = "Main"
+mainFrame.Size = UDim2.new(0, 200, 0, 15)
+mainFrame.Position = UDim2.new(0.5, -100, 0.85, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+mainFrame.BorderSizePixel = 0
+mainFrame.Visible = false
+mainFrame.Parent = screenGui
+
+local blueBar = mainFrame:FindFirstChild("BlueBar") or Instance.new("Frame")
+blueBar.Name = "BlueBar"
+blueBar.Size = UDim2.new(1, 0, 1, 0)
+blueBar.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
+blueBar.BorderSizePixel = 0
+blueBar.Parent = mainFrame
+
+-- ANIMASYON HAZIRLIĞI
+local pAnim = Instance.new("Animation")
+pAnim.AnimationId = "rbxassetid://46196309"
+local kAnim = Instance.new("Animation")
+kAnim.AnimationId = "rbxassetid://33686061"
+
+local pTrack = hum:LoadAnimation(pAnim)
+local kTrack = hum:LoadAnimation(kAnim)
+pTrack.Priority = Enum.AnimationPriority.Action4
+kTrack.Priority = Enum.AnimationPriority.Action4
+
+-- SELF-COLLIDE KORUMASI
+local function fixCollisions()
+    for _, v in pairs(char:GetChildren()) do
+        if v:IsA("BasePart") then
+            for _, x in pairs(char:GetChildren()) do
+                if x:IsA("BasePart") and x ~= v then
+                    local nc = Instance.new("NoCollisionConstraint")
+                    nc.Part0 = v
+                    nc.Part1 = x
+                    nc.Parent = v
+                end
+            end
+        end
+    end
+end
+fixCollisions()
+
+-- WALKFLING MOTORU
+local function doFling()
+    local endTime = tick() + 2
+    local connection
+    connection = RunService.Heartbeat:Connect(function()
+        if tick() > endTime or not hrp.Parent then
+            connection:Disconnect()
+            if hrp then hrp.Velocity = Vector3.new(0,0,0) end
+            return
+        end
+        local vel = hrp.Velocity
+        hrp.Velocity = vel * 10000 + Vector3.new(0, 10000, 0)
+        RunService.RenderStepped:Wait()
+        if hrp then hrp.Velocity = vel end
+        RunService.Stepped:Wait()
+        if hrp then hrp.Velocity = vel + Vector3.new(0, 0.1, 0) end
+    end)
+end
+
+-- KULLANIM
+tool.Activated:Connect(function()
+    if isOnCooldown then return end
+    
+    -- Güncel karakter kontrolü (Öldüysen veya değiştiysen)
+    char = player.Character
+    hum = char:FindFirstChild("Humanoid")
+    hrp = char:FindFirstChild("HumanoidRootPart")
+    
+    if not hrp or not hum then return end
+    
+    isOnCooldown = true
+    
+    -- Zıplatma (Gravity 80 Ayarı)
+    hrp.Velocity = Vector3.new(0, 155, 0)
+    pTrack:Play(0.05, 1000, 1)
+
+    -- CD Bar Başlat
+    mainFrame.Visible = true
+    blueBar.Size = UDim2.new(1, 0, 1, 0)
+    TweenService:Create(blueBar, TweenInfo.new(COOLDOWN_TIME, Enum.EasingStyle.Linear), {Size = UDim2.new(0, 0, 1, 0)}):Play()
+
+    -- Düşüş ve Saldırı
+    task.spawn(function()
+        local flingStarted = false
+        task.wait(0.2)
+        while not flingStarted and hum.FloorMaterial == Enum.Material.Air do
+            if hrp.Velocity.Y < 5 then
+                flingStarted = true
+                pTrack:Stop(0.1)
+                kTrack:Play(0.1, 1000, 1)
+                doFling()
+                repeat task.wait() until hum.FloorMaterial ~= Enum.Material.Air or not flingStarted
+                kTrack:Stop(0.2)
+                break
+            end
+            task.wait()
+        end
+    end)
+
+    -- Cooldown Bitir
+    task.delay(COOLDOWN_TIME, function()
+        isOnCooldown = false
+        mainFrame.Visible = false
+    end)
+end)
